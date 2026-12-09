@@ -16,11 +16,18 @@ const app = express();
 // CORS CONFIGURATION
 // ==========================================
 
-const allowedOrigins = [
+const envOrigins = String(process.env.CLIENT_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const allowedOrigins = Array.from(new Set([
     'http://localhost:5173',
     'https://paisapath-1-nm9m.onrender.com',
-    'https://finance.devyora.in'
-];
+    'https://finance.devyora.in',
+    'https://www.finance.devyora.in',
+    ...envOrigins
+]));
 
 app.use(cors({
     origin: (origin, callback) => {
@@ -137,6 +144,12 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
 
+    if (!email || !password) {
+        return res.status(400).json({
+            error: 'Please enter both your email and password.'
+        });
+    }
+
     const row = db.prepare(
         'SELECT * FROM users WHERE email=?'
     ).get(email);
@@ -215,7 +228,7 @@ app.get('/api/transactions', auth, (req, res) => {
 });
 app.post('/api/transactions',auth,(req,res)=>{const d=transactionSchema.parse(req.body);const r=db.prepare('INSERT INTO transactions(user_id,kind,amount,category,note,person,date) VALUES(?,?,?,?,?,?,?)').run(req.user.id,d.kind,d.amount,d.category,d.note,d.person,d.date);res.status(201).json({transaction:db.prepare('SELECT * FROM transactions WHERE id=?').get(r.lastInsertRowid)});});
 app.delete('/api/transactions/:id',auth,(req,res)=>{const r=db.prepare('DELETE FROM transactions WHERE id=? AND user_id=?').run(Number(req.params.id),req.user.id);if(!r.changes)return res.status(404).json({error:'Transaction not found.'});res.json({ok:true});});
-app.get('/api/commitments',auth,(req,res)=>{const month=String(req.query.month||new Date().toISOString().slice(0,7));const rows=db.prepare(`SELECT c.*, CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS paid FROM commitments c LEFT JOIN commitment_payments p ON p.commitment_id=c.id AND p.month_key=? WHERE c.user_id=? AND c.active=1 ORDER BY c.due_day`).all(month,req.user.id);res.json({commitments:rows});});
+app.get('/api/commitments',auth,(req,res)=>{const month=String(req.query.month||new Date().toISOString().slice(0,7));if(!/^\d{4}-\d{2}$/.test(month))return res.status(400).json({error:'Invalid month.'});const rows=db.prepare(`SELECT c.*, CASE WHEN p.id IS NULL THEN 0 ELSE 1 END AS paid FROM commitments c LEFT JOIN commitment_payments p ON p.commitment_id=c.id AND p.month_key=? WHERE c.user_id=? AND c.active=1 ORDER BY c.due_day`).all(month,req.user.id);res.json({commitments:rows});});
 app.post('/api/commitments',auth,(req,res)=>{const d=commitmentSchema.parse(req.body);const r=db.prepare('INSERT INTO commitments(user_id,title,kind,amount,due_day,category) VALUES(?,?,?,?,?,?)').run(req.user.id,d.title,d.kind,d.amount,d.dueDay,d.category);res.status(201).json({commitment:db.prepare('SELECT * FROM commitments WHERE id=?').get(r.lastInsertRowid)});});
 app.patch('/api/commitments/:id/paid',auth,(req,res)=>{const month=String(req.body.month||new Date().toISOString().slice(0,7));if(!/^\d{4}-\d{2}$/.test(month))return res.status(400).json({error:'Invalid month.'});const c=db.prepare('SELECT id FROM commitments WHERE id=? AND user_id=? AND active=1').get(Number(req.params.id),req.user.id);if(!c)return res.status(404).json({error:'Commitment not found.'});const existing=db.prepare('SELECT id FROM commitment_payments WHERE commitment_id=? AND month_key=?').get(c.id,month);if(existing)db.prepare('DELETE FROM commitment_payments WHERE id=?').run(existing.id);else db.prepare('INSERT INTO commitment_payments(user_id,commitment_id,month_key) VALUES(?,?,?)').run(req.user.id,c.id,month);res.json({ok:true,paid:!existing});});
 app.delete('/api/commitments/:id',auth,(req,res)=>{const r=db.prepare('UPDATE commitments SET active=0 WHERE id=? AND user_id=?').run(Number(req.params.id),req.user.id);if(!r.changes)return res.status(404).json({error:'Commitment not found.'});res.json({ok:true});});
