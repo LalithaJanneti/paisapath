@@ -20,6 +20,7 @@ const isEditableTarget = (target: EventTarget | null) =>
 export function ScreenGuard({ userEmail, children }: ScreenGuardProps) {
   const [shieldReason, setShieldReason] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
+  const blurTimerRef = useRef<number | null>(null);
 
   const triggerTemporaryShield = (reason: string, durationMs = 2500) => {
     setShieldReason(reason);
@@ -38,11 +39,21 @@ export function ScreenGuard({ userEmail, children }: ScreenGuardProps) {
       }
     };
 
+    const onPageHideOrFreeze = () => {
+      setShieldReason('App moved to background to protect your financial information.');
+    };
+
     const onWindowBlur = () => {
-      setShieldReason('Window is inactive. Click or focus this window to resume.');
+      if (blurTimerRef.current) window.clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = window.setTimeout(() => {
+        if (document.hidden || (!document.hasFocus() && !isEditableTarget(document.activeElement))) {
+          setShieldReason('Window is inactive. Tap or return to this window to resume.');
+        }
+      }, 120);
     };
 
     const onWindowFocus = () => {
+      if (blurTimerRef.current) window.clearTimeout(blurTimerRef.current);
       if (!document.hidden) {
         setShieldReason(null);
       }
@@ -102,6 +113,8 @@ export function ScreenGuard({ userEmail, children }: ScreenGuardProps) {
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('freeze', onPageHideOrFreeze);
+    window.addEventListener('pagehide', onPageHideOrFreeze);
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('keydown', handleKey, true);
@@ -115,7 +128,10 @@ export function ScreenGuard({ userEmail, children }: ScreenGuardProps) {
 
     return () => {
       if (timerRef.current) window.clearTimeout(timerRef.current);
+      if (blurTimerRef.current) window.clearTimeout(blurTimerRef.current);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('freeze', onPageHideOrFreeze);
+      window.removeEventListener('pagehide', onPageHideOrFreeze);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('keydown', handleKey, true);
