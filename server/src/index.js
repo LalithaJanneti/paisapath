@@ -23,6 +23,9 @@ const envOrigins = String(process.env.CLIENT_ORIGIN || '')
 
 const allowedOrigins = Array.from(new Set([
     'http://localhost:5173',
+    'http://localhost',
+    'https://localhost',
+    'capacitor://localhost',
     'https://paisapath-1-nm9m.onrender.com',
     'https://finance.devyora.in',
     'https://www.finance.devyora.in',
